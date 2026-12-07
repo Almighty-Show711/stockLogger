@@ -7,7 +7,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx-js-style@1.2.0/dist/xlsx.bundle.js"></script>
 <style>
 :root{--bg:#0a0a0a;--panel:#121212;--panel-deep:#0d0d0d;--border:#222;--border-bright:#333;--accent:#4a7c59;--accent-hover:#5a8c69;--accent-dim:#2d5a27;--amber:#d4a017;--amber-dim:#8c6d10;--red:#8b1a1a;--red-dim:#5a1111;--text:#e8e8e8;--text-dim:#a0a0a0;--mono:'Share Tech Mono','Courier New',monospace;--sans:'Rajdhani','Segoe UI',sans-serif}
 *{box-sizing:border-box;margin:0;padding:0}
@@ -202,7 +202,7 @@ ITEM-004"></textarea>
     <div class="tactical-panel">
       <div class="panel-title">Live Inventory</div>
       <div class="search-wrap no-print"><input type="text" id="inv-search" placeholder="Search item ID, name, or holder&hellip;" oninput="app.renderInventory()"></div>
-      <p class="no-print" style="color:var(--text-dim);font-size:0.85rem;margin-bottom:0.75rem;font-family:var(--mono)">Manual Excel sync: import your current workbook before using the app, then download the updated workbook and replace it in OneDrive when finished. Use a Stock_Master sheet with Item ID, Name, Status, Holder, Last Updated, and Qty columns.</p>
+      <p class="no-print" style="color:var(--text-dim);font-size:0.85rem;margin-bottom:0.75rem;font-family:var(--mono)">Manual Excel sync: import your current workbook before using the app, then download the updated workbook and replace it in OneDrive when finished. Exports include a live Stock_Master, all 50 users with active issues, a full issue log, and a dashboard. Older workbooks with a Holder column are still supported.</p>
       <input type="file" id="inventory-excel-file" accept=".xlsx,.xls" style="display:none" onchange="app.importExcel(this.files[0])">
       <div class="btn-group no-print" style="margin-bottom:0.75rem"><button type="button" class="button secondary small" onclick="document.getElementById('inventory-excel-file').click()">Import Excel</button><button type="button" class="button secondary small" onclick="app.exportExcel()">Download Excel</button><button type="button" class="button secondary small" onclick="app.exportCSV()">Export CSV</button><button type="button" class="button secondary small" onclick="app.clearInventory()">Clear All</button></div>
       <div style="overflow-x:auto">
@@ -296,6 +296,7 @@ ITEM-004"></textarea>
 (function () {
   // ---------- State ----------
   var items = load('supply_items', []);
+  var issueLog = load('supply_issue_log', []);
   var users = load('supply_users', null);
   if (!users) {
     users = {};
@@ -304,6 +305,22 @@ ITEM-004"></textarea>
       users[id] = { assignedName: '' };
     }
   }
+  function seedLegacyIssues() {
+    items.forEach(function (item) {
+      if (item.status !== 'Issued' || !item.holder || item.holder === 'Unassigned Out' || item.holder === 'Multiple Holders') return;
+      var hasOpenIssue = issueLog.some(function (issue) {
+        return issue.itemId === item.id && issue.userId === item.holder && !issue.returnedAt;
+      });
+      if (!hasOpenIssue) issueLog.push({
+        itemId: item.id,
+        userId: item.holder,
+        issuedAt: item.lastUpdated || new Date().toISOString(),
+        returnedAt: null
+      });
+    });
+    save('supply_issue_log', issueLog);
+  }
+  seedLegacyIssues();
   var scanner = null;
   var scannerRunning = false;
   var excelWorkbook = null;
@@ -358,7 +375,7 @@ ITEM-004"></textarea>
       }
       return {
         type: 'TXN_START',
-        userId: userId,
+        userId: userId || (custom.action === 'MODE_SWITCH' ? ctx.currentUser : null),
         mode: mode,
         line: trimmed,
         preview: preview,
@@ -382,7 +399,7 @@ ITEM-004"></textarea>
         preview: 'New transaction &rarr; MASTER (OUT)', actionClass: 'action-master' };
     }
     if (trimmed === 'RETURN') {
-      return { type: 'MODE_SWITCH', mode: 'IN', line: trimmed,
+      return { type: 'MODE_SWITCH', mode: 'IN', userId: ctx.currentUser || null, line: trimmed,
         preview: 'Mode &rarr; IN (Return)', actionClass: 'action-return' };
     }
 
@@ -410,7 +427,7 @@ ITEM-004"></textarea>
     } else {
       qtyPreview = ' - Qty: ' + existingQty + ' &rarr; ' + (existingQty + 1);
     }
-    return { type: 'ITEM', itemId: trimmed, status: status, holder: holder, line: trimmed,
+    return { type: 'ITEM', itemId: trimmed, status: status, holder: holder, userId: ctx.currentUser || null, line: trimmed,
       isOutMode: isOut,
       preview: escapeHtml(trimmed) + ' &rarr; <span class="status-' + status.toLowerCase() + '">' + status + '</span>' + (holder ? ' (' + escapeHtml(holder) + ')' : '') + qtyPreview,
       actionClass: isOut ? 'action-item-out' : 'action-item-in' };
@@ -527,18 +544,34 @@ ITEM-004"></textarea>
           continue;
         }
         item.quantity -= 1;
+        if (op.holder && op.holder !== 'Unassigned Out') {
+          issueLog.push({ itemId: item.id, userId: op.holder, issuedAt: new Date().toISOString(), returnedAt: null });
+        }
         // Track delta
         qtyDeltas[op.itemId] = (qtyDeltas[op.itemId] || 0) - 1;
       } else {
         // IN: return 1, increment quantity
         item.quantity += 1;
+        var openIssues = issueLog.filter(function (issue) {
+          return issue.itemId === item.id && !issue.returnedAt &&
+            (!op.userId || issue.userId === op.userId);
+        });
+        openIssues.sort(function (a, b) { return new Date(a.issuedAt) - new Date(b.issuedAt); });
+        if (openIssues.length) openIssues[0].returnedAt = new Date().toISOString();
         // Track delta
         qtyDeltas[op.itemId] = (qtyDeltas[op.itemId] || 0) + 1;
       }
       item.lastUpdated = new Date().toISOString();
       item.txn = op.userId || 'MASTER';
+      var remainingIssues = issueLog.filter(function (issue) { return issue.itemId === item.id && !issue.returnedAt; });
+      item.status = remainingIssues.length ? 'Issued' : 'In Stock';
+      var holders = remainingIssues.map(function (issue) { return issue.userId; }).filter(function (userId, index, list) {
+        return list.indexOf(userId) === index;
+      });
+      item.holder = holders.length > 1 ? 'Multiple Holders' : (holders[0] || null);
     }
     save('supply_items', items);
+    save('supply_issue_log', issueLog);
     renderInventory();
 
     // Calculate summary
@@ -669,7 +702,10 @@ ITEM-004"></textarea>
       status: ['status'],
       holder: ['holder', 'currentholder', 'issuedto'],
       lastUpdated: ['lastupdated', 'updated', 'updatedat'],
-      quantity: ['qty', 'quantity', 'stock', 'count']
+      quantity: ['qty', 'quantity', 'availableqty', 'stock', 'count'],
+      userId: ['userid', 'user', 'issuedto', 'holder'],
+      issuedAt: ['issuedon', 'issuedat', 'issueddate'],
+      returnedAt: ['returnedon', 'returnedat', 'returndate']
     };
     var map = {};
     row.forEach(function (cell, index) {
@@ -746,6 +782,29 @@ ITEM-004"></textarea>
     }
     return { items: importedItems, sheetName: sheetName, fileName: fileName };
   }
+  function parseExcelIssueLog(workbook) {
+    var sheetName = (workbook.SheetNames || []).find(function (name) { return name.toLowerCase() === 'issue_log'; });
+    if (!sheetName) return null;
+    var rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: '', raw: true });
+    if (!rows.length) return [];
+    var columns = excelHeaderMap(rows[0]);
+    if (columns.id === undefined || columns.userId === undefined || columns.issuedAt === undefined) {
+      throw new Error('The Issue_Log worksheet is missing required User ID, Item ID, or Issued On columns.');
+    }
+    return rows.slice(1).reduce(function (log, row) {
+      var itemId = String(excelCell(row, columns.id) || '').trim();
+      var userId = String(excelCell(row, columns.userId) || '').trim();
+      var issuedAt = excelDate(excelCell(row, columns.issuedAt));
+      if (!itemId || !userId || !issuedAt) return log;
+      log.push({
+        itemId: itemId,
+        userId: userId,
+        issuedAt: issuedAt,
+        returnedAt: excelDate(excelCell(row, columns.returnedAt)) || null
+      });
+      return log;
+    }, []);
+  }
   window.app.importExcel = function (file) {
     if (!file) return;
     if (!window.XLSX) {
@@ -764,7 +823,20 @@ ITEM-004"></textarea>
         var imported = parseExcelInventory(workbook, file.name);
         if (items.length && !confirm('Import ' + imported.items.length + ' item(s) from "' + imported.sheetName +
           '" and replace the current inventory?')) return;
+        var importedIssues = parseExcelIssueLog(workbook);
         items = imported.items;
+        if (importedIssues) issueLog = importedIssues;
+        seedLegacyIssues();
+        items.forEach(function (item) {
+          var active = issueLog.filter(function (issue) { return issue.itemId === item.id && !issue.returnedAt; });
+          if (active.length) {
+            var holders = active.map(function (issue) { return issue.userId; }).filter(function (userId, index, list) {
+              return list.indexOf(userId) === index;
+            });
+            item.status = 'Issued';
+            item.holder = holders.length > 1 ? 'Multiple Holders' : holders[0];
+          }
+        });
         excelWorkbook = workbook;
         excelSheetName = imported.sheetName;
         excelWorkbookName = file.name.replace(/\.(xlsx|xls)$/i, '') || 'supply_inventory';
@@ -786,13 +858,218 @@ ITEM-004"></textarea>
     }
     try {
       var workbook = excelWorkbook || XLSX.utils.book_new();
-      var rows = [['Item ID', 'Name', 'Status', 'Holder', 'Last Updated', 'Qty']];
-      items.forEach(function (it) {
-        rows.push([it.id, it.name || '', it.status || 'In Stock', it.holder || '', it.lastUpdated || '', it.quantity || 0]);
+      var palette = {
+        navy: '172334', blue: '24476A', teal: '168C86', white: 'FFFFFF',
+        pale: 'EAF0F5', muted: '64748B', green: 'E2F0D9', amber: 'FFF2CC',
+        red: 'FCE4D6', redText: '9C0006', grid: 'D5DEE8'
+      };
+      var titleStyle = { font: { bold: true, color: { rgb: palette.white }, sz: 18 }, fill: { patternType: 'solid', fgColor: { rgb: palette.navy } }, alignment: { vertical: 'center' } };
+      var headerStyle = { font: { bold: true, color: { rgb: palette.white } }, fill: { patternType: 'solid', fgColor: { rgb: palette.blue } }, alignment: { wrapText: true, vertical: 'center' }, border: { bottom: { style: 'medium', color: { rgb: palette.teal } } } };
+      var sectionStyle = { font: { bold: true, color: { rgb: palette.white } }, fill: { patternType: 'solid', fgColor: { rgb: palette.teal } } };
+      var today = new Date();
+      function excelDateValue(value) {
+        if (!value) return '';
+        var date = new Date(value);
+        return isNaN(date.getTime()) ? String(value) : date;
+      }
+      function daysSince(value) {
+        var date = new Date(value);
+        return isNaN(date.getTime()) ? 0 : Math.max(0, Math.floor((today - date) / 86400000));
+      }
+      function dateSerial(value) {
+        var date = new Date(value);
+        return isNaN(date.getTime()) ? '' : date.getTime() / 86400000 + 25569;
+      }
+      function fillCell(sheet, address, style) {
+        if (sheet[address]) sheet[address].s = style;
+      }
+      function makeTableSheet(rows, widths, tabColor) {
+        var sheet = XLSX.utils.aoa_to_sheet(rows, { cellDates: true });
+        sheet['!cols'] = widths.map(function (wch) { return { wch: wch }; });
+        sheet['!views'] = [{ state: 'frozen', ySplit: 1, topLeftCell: 'A2', activePane: 'bottomLeft' }];
+        sheet['!rows'] = [{ hpt: 28 }];
+        sheet['!autofilter'] = { ref: XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(rows.length - 1, 0), c: rows[0].length - 1 } }) };
+        sheet['!tabColor'] = { rgb: tabColor };
+        for (var c = 0; c < rows[0].length; c++) fillCell(sheet, XLSX.utils.encode_cell({ r: 0, c: c }), headerStyle);
+        return sheet;
+      }
+      function setFormula(sheet, address, formula, cachedValue, type) {
+        sheet[address] = { f: formula, v: cachedValue, t: type || 'n' };
+      }
+      function colorAgeRow(sheet, rowIndex, columnCount, days) {
+        var color = days >= 14 ? palette.red : (days >= 7 ? palette.amber : palette.green);
+        var style = { fill: { patternType: 'solid', fgColor: { rgb: color } }, font: { color: { rgb: days >= 14 ? palette.redText : '263238' } } };
+        for (var c = 0; c < columnCount; c++) fillCell(sheet, XLSX.utils.encode_cell({ r: rowIndex, c: c }), style);
+      }
+
+      var openByItem = {};
+      issueLog.forEach(function (issue) {
+        if (!issue.returnedAt) openByItem[issue.itemId] = (openByItem[issue.itemId] || 0) + 1;
       });
-      var sheetName = excelSheetName;
-      workbook.Sheets[sheetName] = XLSX.utils.aoa_to_sheet(rows);
-      if (workbook.SheetNames.indexOf(sheetName) < 0) workbook.SheetNames.push(sheetName);
+      var stockRows = [['Item ID', 'Name', 'Status', 'Available Qty', 'Issued Qty', 'Total Tracked Qty', 'Last Updated']];
+      items.forEach(function (item) {
+        var available = Number(item.quantity) || 0;
+        var issued = openByItem[item.id] || 0;
+        var status = issued === 0 ? (available === 0 ? 'OUT OF STOCK' : 'IN STOCK') :
+          (available === 0 ? 'ISSUED' : 'PARTIALLY ISSUED');
+        stockRows.push([item.id, item.name || '', status, available, issued, available + issued, excelDateValue(item.lastUpdated)]);
+      });
+      var stockSheet = makeTableSheet(stockRows, [20, 32, 22, 17, 15, 20, 23], palette.blue);
+      var stockLastRow = Math.max(2, stockRows.length);
+      for (var sr = 1; sr < stockRows.length; sr++) {
+        var stockExcelRow = sr + 1;
+        setFormula(stockSheet, 'C' + stockExcelRow,
+          'IF(E' + stockExcelRow + '=0,IF(D' + stockExcelRow + '=0,"OUT OF STOCK","IN STOCK"),IF(D' + stockExcelRow + '=0,"ISSUED","PARTIALLY ISSUED"))',
+          stockRows[sr][2], 's');
+        setFormula(stockSheet, 'F' + stockExcelRow, 'D' + stockExcelRow + '+E' + stockExcelRow, stockRows[sr][5]);
+        ['D', 'E', 'F'].forEach(function (col) { if (stockSheet[col + stockExcelRow]) stockSheet[col + stockExcelRow].z = '#,##0'; });
+        if (stockSheet['G' + stockExcelRow]) stockSheet['G' + stockExcelRow].z = 'yyyy-mm-dd hh:mm';
+      }
+
+      var itemsById = {};
+      items.forEach(function (item) { itemsById[item.id] = item; });
+      var activeByUser = {};
+      issueLog.forEach(function (issue) {
+        if (!issue.returnedAt && issue.userId) {
+          if (!activeByUser[issue.userId]) activeByUser[issue.userId] = [];
+          activeByUser[issue.userId].push(issue);
+        }
+      });
+      var userRows = [['User ID', 'Assigned Name', 'Item ID', 'Item Name', 'Issued On', 'Days Out', 'Due Date', 'Issue Status']];
+      for (var ui = 1; ui <= 50; ui++) {
+        var userId = 'USER-' + String(ui).padStart(2, '0');
+        var user = users[userId] || { assignedName: '' };
+        var userIssues = (activeByUser[userId] || []).slice().sort(function (a, b) { return new Date(a.issuedAt) - new Date(b.issuedAt); });
+        if (!userIssues.length) userRows.push([userId, user.assignedName || '', '', '', '', '', '', '']);
+        userIssues.forEach(function (issue) {
+          var item = itemsById[issue.itemId] || {};
+          userRows.push([userId, user.assignedName || '', issue.itemId, item.name || '', excelDateValue(issue.issuedAt), '', '', '']);
+        });
+      }
+      var userSheet = makeTableSheet(userRows, [14, 24, 20, 30, 22, 14, 22, 18], palette.teal);
+      for (var ur = 1; ur < userRows.length; ur++) {
+        var userExcelRow = ur + 1;
+        if (userRows[ur][2]) {
+          var age = daysSince(userRows[ur][4]);
+          setFormula(userSheet, 'F' + userExcelRow, 'IF(E' + userExcelRow + '="","",MAX(0,TODAY()-INT(E' + userExcelRow + ')))', age);
+          setFormula(userSheet, 'G' + userExcelRow, 'IF(E' + userExcelRow + '="","",E' + userExcelRow + '+14)', dateSerial(userRows[ur][4]) + 14);
+          setFormula(userSheet, 'H' + userExcelRow, 'IF(E' + userExcelRow + '="","",IF(TODAY()-INT(E' + userExcelRow + ')>=14,"OVERDUE","IN DATE"))', age >= 14 ? 'OVERDUE' : 'IN DATE', 's');
+          userSheet['E' + userExcelRow].z = 'yyyy-mm-dd hh:mm';
+          userSheet['G' + userExcelRow].z = 'yyyy-mm-dd';
+          userSheet['F' + userExcelRow].z = '0';
+          colorAgeRow(userSheet, ur, 8, age);
+        }
+      }
+
+      var logRows = [['User ID', 'Assigned Name', 'Item ID', 'Item Name', 'Issued On', 'Returned On', 'Days Held', 'Record Status']];
+      issueLog.slice().sort(function (a, b) { return new Date(b.issuedAt) - new Date(a.issuedAt); }).forEach(function (issue) {
+        var issueUser = users[issue.userId] || { assignedName: '' };
+        var issueItem = itemsById[issue.itemId] || {};
+        logRows.push([issue.userId || '', issueUser.assignedName || '', issue.itemId, issueItem.name || '',
+          excelDateValue(issue.issuedAt), excelDateValue(issue.returnedAt), '', '']);
+      });
+      var logSheet = makeTableSheet(logRows, [14, 24, 20, 30, 22, 22, 14, 18], palette.muted);
+      for (var lr = 1; lr < logRows.length; lr++) {
+        var logExcelRow = lr + 1;
+        var heldDays = Math.max(0, Math.floor(((logRows[lr][5] ? new Date(logRows[lr][5]) : today) - new Date(logRows[lr][4])) / 86400000));
+        setFormula(logSheet, 'G' + logExcelRow, 'IF(E' + logExcelRow + '="","",IF(F' + logExcelRow + '="",TODAY()-INT(E' + logExcelRow + '),INT(F' + logExcelRow + ')-INT(E' + logExcelRow + ')))', heldDays);
+        setFormula(logSheet, 'H' + logExcelRow, 'IF(F' + logExcelRow + '="","ACTIVE","RETURNED")', logRows[lr][5] ? 'RETURNED' : 'ACTIVE', 's');
+        logSheet['E' + logExcelRow].z = 'yyyy-mm-dd hh:mm';
+        if (logSheet['F' + logExcelRow]) logSheet['F' + logExcelRow].z = 'yyyy-mm-dd hh:mm';
+        logSheet['G' + logExcelRow].z = '0';
+        if (!logRows[lr][5]) colorAgeRow(logSheet, lr, 8, heldDays);
+      }
+
+      var dashboardRows = [
+        ['SUPPLY INVENTORY  /  CONTROL DASHBOARD'],
+        ['Generated', today],
+        ['INVENTORY HEALTH'],
+        ['Tracked Items', 'Available Units', 'Units Issued', 'Active Issues', 'Overdue Issues'],
+        ['', '', '', '', ''],
+        ['STOCK STATUS', '', '', ''],
+        ['Status', 'Item Count', 'Available Units', 'Issued Units'],
+        ['IN STOCK', '', '', ''],
+        ['PARTIALLY ISSUED', '', '', ''],
+        ['ISSUED', '', '', ''],
+        ['OUT OF STOCK', '', '', ''],
+        ['ISSUE POLICY', 'Red = 14+ days (overdue); amber = 7-13 days; green = 0-6 days. The Days Out, Due Date, and Issue Status formulas recalculate in Excel.']
+      ];
+      var dashboardSheet = XLSX.utils.aoa_to_sheet(dashboardRows, { cellDates: true });
+      dashboardSheet['!cols'] = [{ wch: 25 }, { wch: 25 }, { wch: 22 }, { wch: 22 }, { wch: 20 }];
+      dashboardSheet['!merges'] = [
+        { s: { r: 0, c: 0 }, e: { r: 0, c: 4 } },
+        { s: { r: 2, c: 0 }, e: { r: 2, c: 4 } },
+        { s: { r: 5, c: 0 }, e: { r: 5, c: 3 } },
+        { s: { r: 11, c: 1 }, e: { r: 11, c: 4 } }
+      ];
+      dashboardSheet['!rows'] = [{ hpt: 36 }, { hpt: 22 }, { hpt: 24 }];
+      dashboardSheet['!views'] = [{ state: 'frozen', ySplit: 3, topLeftCell: 'A4', activePane: 'bottomLeft' }];
+      dashboardSheet['!tabColor'] = { rgb: palette.navy };
+      fillCell(dashboardSheet, 'A1', titleStyle);
+      for (var dc = 1; dc <= 4; dc++) fillCell(dashboardSheet, XLSX.utils.encode_cell({ r: 0, c: dc }), titleStyle);
+      fillCell(dashboardSheet, 'A3', sectionStyle);
+      for (var ds = 1; ds <= 4; ds++) fillCell(dashboardSheet, XLSX.utils.encode_cell({ r: 2, c: ds }), sectionStyle);
+      fillCell(dashboardSheet, 'A6', sectionStyle);
+      for (var dsc = 1; dsc <= 3; dsc++) fillCell(dashboardSheet, XLSX.utils.encode_cell({ r: 5, c: dsc }), sectionStyle);
+      for (var dh = 0; dh < 5; dh++) fillCell(dashboardSheet, XLSX.utils.encode_cell({ r: 3, c: dh }), headerStyle);
+      for (var dsh = 0; dsh < 4; dsh++) fillCell(dashboardSheet, XLSX.utils.encode_cell({ r: 6, c: dsh }), headerStyle);
+      if (dashboardSheet.B2) dashboardSheet.B2.z = 'yyyy-mm-dd hh:mm';
+      var activeCount = issueLog.filter(function (issue) { return !issue.returnedAt; }).length;
+      var overdueCount = issueLog.filter(function (issue) { return !issue.returnedAt && daysSince(issue.issuedAt) >= 14; }).length;
+      setFormula(dashboardSheet, 'A5', 'COUNTA(Stock_Master!A2:A' + stockLastRow + ')', items.length);
+      setFormula(dashboardSheet, 'B5', 'SUM(Stock_Master!D2:D' + stockLastRow + ')', items.reduce(function (sum, item) { return sum + (Number(item.quantity) || 0); }, 0));
+      setFormula(dashboardSheet, 'C5', 'SUM(Stock_Master!E2:E' + stockLastRow + ')', activeCount);
+      setFormula(dashboardSheet, 'D5', 'COUNTIF(User_Issues!C2:C' + userRows.length + ',"<>")', activeCount);
+      setFormula(dashboardSheet, 'E5', 'COUNTIF(User_Issues!H2:H' + userRows.length + ',"OVERDUE")', overdueCount);
+      var statusNames = ['IN STOCK', 'PARTIALLY ISSUED', 'ISSUED', 'OUT OF STOCK'];
+      statusNames.forEach(function (statusName, index) {
+        var rowNum = index + 8;
+        setFormula(dashboardSheet, 'B' + rowNum, 'COUNTIF(Stock_Master!C2:C' + stockLastRow + ',A' + rowNum + ')',
+          stockRows.slice(1).filter(function (row) { return row[2] === statusName; }).length);
+        setFormula(dashboardSheet, 'C' + rowNum, 'SUMIF(Stock_Master!C2:C' + stockLastRow + ',A' + rowNum + ',Stock_Master!D2:D' + stockLastRow + ')',
+          stockRows.slice(1).filter(function (row) { return row[2] === statusName; }).reduce(function (sum, row) { return sum + row[3]; }, 0));
+        setFormula(dashboardSheet, 'D' + rowNum, 'SUMIF(Stock_Master!C2:C' + stockLastRow + ',A' + rowNum + ',Stock_Master!E2:E' + stockLastRow + ')',
+          stockRows.slice(1).filter(function (row) { return row[2] === statusName; }).reduce(function (sum, row) { return sum + row[4]; }, 0));
+      });
+      var dashboardSubheadStyle = { font: { bold: true, color: { rgb: palette.navy } }, fill: { patternType: 'solid', fgColor: { rgb: palette.pale } }, border: { bottom: { style: 'thin', color: { rgb: palette.grid } } } };
+      ['A5', 'B5', 'C5', 'D5', 'E5'].forEach(function (address, index) {
+        fillCell(dashboardSheet, address, { font: { bold: true, color: { rgb: index === 4 ? palette.redText : palette.navy }, sz: 16 }, fill: { patternType: 'solid', fgColor: { rgb: index === 4 ? palette.red : palette.pale } }, alignment: { horizontal: 'center' } });
+      });
+      for (var drow = 7; drow <= 10; drow++) {
+        for (var dcol = 0; dcol < 4; dcol++) fillCell(dashboardSheet, XLSX.utils.encode_cell({ r: drow, c: dcol }), dashboardSubheadStyle);
+      }
+      if (dashboardSheet.A12) dashboardSheet.A12.s = sectionStyle;
+      if (dashboardSheet.B12) dashboardSheet.B12.s = { alignment: { wrapText: true, vertical: 'center' }, font: { italic: true, color: { rgb: palette.muted } } };
+      dashboardSheet['!rows'][11] = { hpt: 38 };
+
+      var targetSheets = {
+        Dashboard: dashboardSheet,
+        Stock_Master: stockSheet,
+        User_Issues: userSheet,
+        Issue_Log: logSheet
+      };
+      var originalSheets = workbook.SheetNames.slice();
+      var sourceName = originalSheets.find(function (name) { return name.toLowerCase() === String(excelSheetName).toLowerCase(); });
+      originalSheets.forEach(function (name) {
+        if (name.toLowerCase() === String(sourceName || '').toLowerCase() &&
+          name.toLowerCase() !== 'stock_master' && name.toLowerCase() !== 'dashboard' &&
+          name.toLowerCase() !== 'user_issues' && name.toLowerCase() !== 'issue_log') {
+          delete workbook.Sheets[name];
+        } else if (Object.keys(targetSheets).some(function (target) { return target.toLowerCase() === name.toLowerCase(); })) {
+          delete workbook.Sheets[name];
+        }
+      });
+      workbook.SheetNames = originalSheets.filter(function (name) {
+        return workbook.Sheets[name] && !Object.keys(targetSheets).some(function (target) { return target.toLowerCase() === name.toLowerCase(); }) &&
+          name.toLowerCase() !== String(sourceName || '').toLowerCase();
+      });
+      Object.keys(targetSheets).forEach(function (name) {
+        workbook.Sheets[name] = targetSheets[name];
+        workbook.SheetNames.push(name);
+      });
+      workbook.Props = workbook.Props || {};
+      workbook.Props.Title = 'Supply Inventory and Issue Tracking';
+      workbook.Props.Subject = 'Inventory snapshot, user issues, and 14-day overdue dashboard';
       XLSX.writeFile(workbook, excelWorkbookName + '_updated.xlsx');
       showToast('Updated Excel workbook downloaded. Replace the old workbook in OneDrive with this file.');
     } catch (e) {
@@ -834,6 +1111,7 @@ ITEM-004"></textarea>
       txn: 'manual'
     };
     items.push(item);
+    seedLegacyIssues();
     save('supply_items', items);
     renderInventory();
     showToast('Item ' + id + ' added (qty: ' + qty + ').');
