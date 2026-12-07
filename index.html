@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Tactical Supply Room Inventory</title>
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/jsbarcode@3.11.5/dist/JsBarcode.all.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<style>
+:root{--bg:#0a0a0a;--panel:#121212;--panel-deep:#0d0d0d;--border:#222;--border-bright:#333;--accent:#4a7c59;--accent-hover:#5a8c69;--accent-dim:#2d5a27;--amber:#d4a017;--amber-dim:#8c6d10;--red:#8b1a1a;--red-dim:#5a1111;--text:#e8e8e8;--text-dim:#a0a0a0;--mono:'Share Tech Mono','Courier New',monospace;--sans:'Rajdhani','Segoe UI',sans-serif}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{background:var(--bg);color:var(--text);font-family:var(--sans);min-height:100vh;padding:1rem;line-height:1.5}
+body{font-size:14px}
+.app-wrap{max-width:1300px;margin:0 auto}
+header.tactical-header{display:flex;align-items:center;gap:0.75rem;margin-bottom:1.25rem;padding-bottom:0.75rem;border-bottom:1px solid var(--border-bright);position:relative}
+header.tactical-header::after{content:'';position:absolute;left:0;top:100%;width:120px;height:3px;background:var(--accent)}
+.app-title{font-family:var(--mono);color:var(--accent);font-size:1.5rem;letter-spacing:3px;text-transform:uppercase;font-weight:700}
+.app-subtitle{color:var(--text-dim);font-size:0.85rem;text-transform:uppercase;letter-spacing:1px}
+status-badge{display:inline-block;padding:2px 8px;border-radius:3px;font-size:0.75rem;font-family:var(--mono);font-weight:700;border:1px solid;text-transform:uppercase;letter-spacing:0.5px}
+.status-issued{color:var(--amber);border-color:var(--amber-dim);background:rgba(212,160,23,0.08)}
+.status-instock{color:var(--accent);border-color:var(--accent-dim);background:rgba(74,124,89,0.08)}
+.status-unassigned{color:var(--red);border-color:var(--red-dim);background:rgba(139,26,26,0.08)}
+.tab-nav{display:flex;gap:0.25rem;margin-bottom:1.5rem;border-bottom:1px solid var(--border-bright);overflow-x:auto}
+.tab-btn{background:transparent;border:1px solid var(--border);border-bottom:none;color:var(--text-dim);padding:0.85rem 1.75rem;font-family:var(--mono);font-size:0.9rem;text-transform:uppercase;letter-spacing:1px;cursor:pointer;transition:all 0.15s;position:relative;top:1px;white-space:nowrap}
+.tab-btn.active{background:var(--panel-deep);border-color:var(--accent);border-bottom:2px solid var(--accent);color:var(--accent);top:0}
+.tab-btn:hover:not(.active){color:var(--accent);border-color:var(--border-bright)}
+.tab-panel{display:none}
+.tab-panel.active{display:block}
+.tactical-panel{background:var(--panel);border:1px solid var(--border);border-top:3px solid var(--accent);border-radius:4px;padding:1.5rem;margin-bottom:1.25rem;box-shadow:0 4px 12px rgba(0,0,0,0.35)}
+.tactical-panel.secondary{border-top-color:var(--amber)}
+.tactical-panel.tertiary{border-top-color:var(--red)}
+.panel-title{font-family:var(--mono);font-size:1rem;text-transform:uppercase;letter-spacing:1.5px;color:var(--accent);margin-bottom:1rem;padding-bottom:0.5rem;border-bottom:1px solid var(--border);display:flex;justify-content:space-between;align-items:center}
+.panel-title.secondary{color:var(--amber)}
+.panel-title.tertiary{color:var(--red)}
+label{display:block;font-family:var(--mono);font-size:0.8rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.5px;margin-bottom:0.4rem}
+textarea,input[type="text"],input[type="number"],select{background:var(--bg);border:1px solid var(--border-bright);color:var(--text);padding:0.75rem;font-family:var(--mono);font-size:0.95rem;width:100%;border-radius:4px;resize:vertical;transition:border-color 0.15s,box-shadow 0.15s}
+textarea:focus,input:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 2px rgba(74,124,89,0.15)}
+input[type="checkbox"]{width:18px;height:18px;accent-color:var(--accent);margin-right:0.5rem}
+.form-row{display:grid;grid-template-columns:1fr 1fr;gap:1rem;margin-bottom:1rem}
+@media(max-width:640px){.form-row{grid-template-columns:1fr}}
+.btn-group{display:flex;gap:0.75rem;flex-wrap:wrap;margin-top:1rem}
+button{background:var(--panel-deep);border:1px solid var(--border-bright);color:var(--text);padding:0.75rem 1.5rem;font-family:var(--mono);font-size:0.9rem;text-transform:uppercase;letter-spacing:0.5px;cursor:pointer;border-radius:4px;transition:all 0.15s;white-space:nowrap}
+button:hover{border-color:var(--accent);color:var(--accent);background:rgba(74,124,89,0.05)}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.primary:hover{background:var(--accent-hover);color:#fff;border-color:var(--accent-hover)}
+button.secondary{background:transparent;border-color:var(--accent);color:var(--accent)}
+button.secondary:hover{background:var(--accent);color:#fff}
+button.amber{border-color:var(--amber-dim);color:var(--amber)}
+button.amber:hover{background:var(--amber);color:#000;border-color:var(--amber)}
+button.danger{border-color:var(--red-dim);color:var(--red)}
+button.danger:hover{background:var(--red);color:#fff;border-color:var(--red)}
+button:disabled{opacity:0.5;cursor:not-allowed}
+button.small{padding:0.4rem 0.85rem;font-size:0.8rem}
+table.inv-table{width:100%;border-collapse:collapse;background:var(--bg);font-size:0.9rem}
+table.inv-table th,table.inv-table td{padding:0.85rem 0.75rem;text-align:left;border-bottom:1px solid var(--border);vertical-align:middle}
+table.inv-table th{background:var(--panel);color:var(--accent);font-family:var(--mono);font-size:0.75rem;text-transform:uppercase;letter-spacing:1px;border-top:1px solid var(--border-bright);border-bottom:2px solid var(--border-bright);position:sticky;top:0;z-index:2}
+table.inv-table tr:hover{background:rgba(255,255,255,0.02)}
+.item-id{font-family:var(--mono);font-size:0.9rem;color:var(--text-dim)}
+.item-name{font-family:var(--mono);color:var(--text)}
+.holder-cell{font-family:var(--mono);font-size:0.85rem}
+.holder-none{color:var(--text-dim)}
+.holder-user{color:var(--accent)}
+.holder-unassigned{color:var(--amber);font-weight:700}
+.updated-cell{font-family:var(--mono);font-size:0.78rem;color:var(--text-dim)}
+.empty-state{text-align:center;padding:3rem 1rem;color:var(--text-dim);font-family:var(--mono)}
+.search-wrap{position:relative;max-width:420px;margin-bottom:1rem}
+.search-wrap input{padding-left:2.5rem}
+.search-wrap::before{content:'\1F50D';position:absolute;left:0.75rem;top:50%;transform:translateY(-50%);font-family:var(--mono);color:var(--text-dim);pointer-events:none}
+table.preview-table{width:100%;border-collapse:collapse;background:var(--bg);font-size:0.85rem;margin-top:0.75rem}
+table.preview-table th,table.preview-table td{padding:0.65rem 0.75rem;text-align:left;border-bottom:1px solid var(--border);vertical-align:middle}
+table.preview-table th{background:var(--panel);color:var(--accent);font-family:var(--mono);font-size:0.72rem;text-transform:uppercase;letter-spacing:1px;border-top:1px solid var(--border-bright);border-bottom:2px solid var(--border-bright)}
+table.preview-table tr:hover{background:rgba(255,255,255,0.02)}
+.preview-line{font-family:var(--mono);font-size:0.8rem;color:var(--text-dim)}
+.preview-action{font-family:var(--mono);font-size:0.8rem;font-weight:700}
+.action-user{color:var(--accent)}
+.action-master{color:var(--amber)}
+.action-return{color:var(--red)}
+.action-item-out{color:var(--accent)}
+.action-item-in{color:var(--accent)}
+.preview-row-odd{background:rgba(255,255,255,0.015)}
+#scanner-wrap{margin:1rem 0;text-align:center;display:none;padding:1rem;background:var(--panel-deep);border:1px solid var(--border);border-radius:4px}
+#scanner-reader{width:100%;max-width:480px;margin:0 auto}
+.scanner-status{margin-top:0.75rem;font-family:var(--mono);font-size:0.8rem;color:var(--text-dim);min-height:1.2rem}
+table.users-table{width:100%;border-collapse:collapse;background:var(--bg);font-size:0.9rem}
+table.users-table th,table.users-table td{padding:0.8rem 0.75rem;text-align:left;border-bottom:1px solid var(--border);vertical-align:middle}
+table.users-table th{background:var(--panel);color:var(--amber);font-family:var(--mono);font-size:0.75rem;text-transform:uppercase;letter-spacing:1px;border-bottom:2px solid var(--border-bright)}
+table.users-table tr:hover{background:rgba(255,255,255,0.02)}
+.user-id{font-family:var(--mono);font-size:0.85rem;color:var(--text-dim);width:110px}
+.user-name-input{width:100%;background:var(--bg);border:1px solid var(--border-bright);color:var(--text);padding:0.5rem;font-family:var(--mono);font-size:0.9rem;border-radius:3px}
+.user-name-input:focus{border-color:var(--amber);outline:none;box-shadow:0 0 0 2px rgba(212,160,23,0.15)}
+.barcode-sheet{max-width:780px;margin:0 auto 2rem auto}
+.barcode-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:1rem;margin-bottom:1.5rem}
+.barcode-item{break-inside:avoid;page-break-inside:avoid;background:var(--panel);border:1px solid var(--border);border-radius:4px;padding:0.85rem;text-align:center}
+.barcode-item svg{margin:0.5rem 0;display:block;margin-left:auto;margin-right:auto}
+.barcode-label{font-family:var(--mono);font-size:0.82rem;color:var(--text);margin-top:0.45rem;word-break:break-all}
+.barcode-type{font-family:var(--mono);font-size:0.68rem;color:var(--text-dim);text-transform:uppercase;letter-spacing:0.5px;margin-top:0.15rem}
+.custom-item-wrap{display:flex;gap:0.5rem;margin-bottom:1rem;flex-wrap:wrap}
+.custom-item-wrap input[type="text"]{flex:1;min-width:150px}
+.print-hint{font-family:var(--mono);font-size:0.8rem;color:var(--text-dim);margin-top:0.75rem}
+#toast{position:fixed;top:1rem;right:1rem;background:var(--panel);border:1px solid var(--accent);color:#fff;padding:0.85rem 1.25rem;border-radius:4px;font-family:var(--mono);font-size:0.85rem;box-shadow:0 4px 12px rgba(0,0,0,0.4);display:none;z-index:1000;animation:slideIn 0.3s ease}
+@keyframes slideIn{from{transform:translateX(120%);opacity:0}to{transform:translateX(0);opacity:1}}
+@media print{body{background:#fff!important;color:#000!important;-webkit-print-color-adjust:exact}.no-print{display:none!important}.tactical-panel{background:#fff!important;border-color:#000!important;color:#000!important;box-shadow:none}table.inv-table th,table.users-table th{color:#000!important;background:#f0f0f0!important}.barcode-item{background:#fff!important;border-color:#000!important}.barcode-label,.barcode-type{color:#000!important}.tab-nav,.btn-group,.print-hint{display:none!important}header.tactical-header::after{background:#000}}
+@media(max-width:640px){body{padding:0.5rem}.tab-nav{flex-direction:column;border-bottom:none}.tab-btn{border-bottom:1px solid var(--border);top:0}.tab-btn.active{border-bottom:1px solid var(--accent);margin-bottom:0}.form-row{grid-template-columns:1fr}.btn-group{flex-direction:column}.btn-group button{width:100%}.barcode-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<div class="app-wrap">
+  <header class="tactical-header no-print">
+    <div>
+      <div class="app-title">Tactical Supply</div>
+      <div class="app-subtitle">Barcode Inventory &mdash; Offline Ready</div>
+    </div>
+  </header>
+  <nav class="tab-nav no-print">
+    <button type="button" class="tab-btn active" data-tab="scan">Scan / Batch Upload</button>
+    <button type="button" class="tab-btn" data-tab="inventory">Live Inventory</button>
+    <button type="button" class="tab-btn" data-tab="users">User Sheet & Barcodes</button>
+  </nav>
+
+  <section id="tab-scan" class="tab-panel active">
+    <div class="tactical-panel">
+      <div class="panel-title">Batch Entry</div>
+      <p style="color:var(--text-dim);font-size:0.85rem;margin-bottom:1rem;font-family:var(--mono)">Paste newline-separated scanned barcodes. Each line is previewed before committing. USER-01&ndash;USER-50 and MASTER start a new OUT transaction; RETURN switches the active transaction to IN. All other codes are stock items.</p>
+      <textarea id="batch-input" rows="10" placeholder="USER-03
+MASTER
+ITEM-001
+ITEM-002
+RETURN
+ITEM-003
+USER-07
+ITEM-004"></textarea>
+      <div class="btn-group" style="margin-top:1rem">
+        <button type="button" class="button primary" id="btn-commit" onclick="app.commitBatch()">Commit to Inventory</button>
+        <button type="button" class="button secondary" onclick="app.clearBatch()">Clear</button>
+        <button type="button" class="button secondary" onclick="app.loadExample()">Load Example</button>
+      </div>
+    </div>
+
+    <div class="tactical-panel secondary">
+      <div class="panel-title secondary">Manual Item Entry</div>
+      <p style="color:var(--text-dim);font-size:0.85rem;margin-bottom:1rem;font-family:var(--mono)">Add an item to inventory manually. Only items already in inventory are valid when scanning batches.</p>
+      <div class="form-row">
+        <div>
+          <label>Item ID</label>
+          <input type="text" id="manual-item-id" placeholder="e.g. ITEM-100">
+        </div>
+        <div>
+          <label>Name</label>
+          <input type="text" id="manual-item-name" placeholder="Item name">
+        </div>
+      </div>
+      <div class="form-row">
+        <div>
+          <label>Status</label>
+          <select id="manual-item-status">
+            <option value="In Stock">In Stock</option>
+            <option value="Issued">Issued</option>
+          </select>
+        </div>
+        <div>
+          <label>Holder (optional)</label>
+          <input type="text" id="manual-item-holder" placeholder="e.g. USER-03">
+        </div>
+      </div>
+      <div class="form-row">
+        <div>
+          <label>Quantity</label>
+          <input type="number" id="manual-item-qty" value="1" min="0">
+        </div>
+      </div>
+      <div class="btn-group" style="margin-top:0">
+        <button type="button" class="button primary" onclick="app.addManualItem()">Add Item</button>
+        <button type="button" class="button secondary" onclick="app.clearManualItem()">Clear</button>
+      </div>
+    </div>
+    <div class="tactical-panel secondary">
+      <div class="panel-title secondary">Live Preview</div>
+      <div style="overflow-x:auto">
+        <table class="preview-table" id="preview-table">
+          <thead>
+            <tr><th style="width:40px">#</th><th>Barcode</th><th>Parsed Action</th><th>Result</th></tr>
+          </thead>
+          <tbody id="preview-body"></tbody>
+        </table>
+      </div>
+      <div id="preview-empty" class="empty-state" style="padding:1.5rem">Enter barcodes above to see how they will be parsed.</div>
+    </div>
+    <div class="tactical-panel tertiary">
+      <div class="panel-title tertiary">Camera Scanner (Phone)</div>
+      <p style="color:var(--text-dim);font-size:0.85rem;margin-bottom:0.75rem;font-family:var(--mono)">Use your device camera to scan barcodes. Scanned codes are appended to the batch input.</p>
+      <div class="btn-group" style="margin-bottom:0.75rem">
+        <button type="button" class="button amber" id="btn-scan-start" onclick="app.toggleScanner()">Start Camera</button>
+        <button type="button" class="button secondary small" onclick="app.stopScanner()">Stop</button>
+      </div>
+      <div id="scanner-wrap"><div id="scanner-reader"></div><div class="scanner-status" id="scanner-status">Ready&hellip;</div></div>
+    </div>
+  </section>
+
+  <section id="tab-inventory" class="tab-panel">
+    <div class="tactical-panel">
+      <div class="panel-title">Live Inventory</div>
+      <div class="search-wrap no-print"><input type="text" id="inv-search" placeholder="Search item ID, name, or holder&hellip;" oninput="app.renderInventory()"></div>
+      <p class="no-print" style="color:var(--text-dim);font-size:0.85rem;margin-bottom:0.75rem;font-family:var(--mono)">Manual Excel sync: import your current workbook before using the app, then download the updated workbook and replace it in OneDrive when finished. Use a Stock_Master sheet with Item ID, Name, Status, Holder, Last Updated, and Qty columns.</p>
+      <input type="file" id="inventory-excel-file" accept=".xlsx,.xls" style="display:none" onchange="app.importExcel(this.files[0])">
+      <div class="btn-group no-print" style="margin-bottom:0.75rem"><button type="button" class="button secondary small" onclick="document.getElementById('inventory-excel-file').click()">Import Excel</button><button type="button" class="button secondary small" onclick="app.exportExcel()">Download Excel</button><button type="button" class="button secondary small" onclick="app.exportCSV()">Export CSV</button><button type="button" class="button secondary small" onclick="app.clearInventory()">Clear All</button></div>
+      <div style="overflow-x:auto">
+        <table class="inv-table" id="inventory-table">
+          <thead>
+            <tr><th style="width:150px">Item ID</th><th>Name</th><th style="width:120px">Status</th><th style="width:80px">Qty</th><th style="width:160px">Current Holder</th><th style="width:170px">Last Updated</th><th style="width:120px">Actions</th></tr>
+          </thead>
+          <tbody id="inventory-body"></tbody>
+        </table>
+      </div>
+      <div id="inventory-empty" class="empty-state">No items in inventory yet. Scan some barcodes on the first tab.</div>
+    </div>
+  </section>
+
+  <section id="tab-users" class="tab-panel">
+    <div class="tactical-panel secondary">
+      <div class="panel-title secondary">User Roster (USER-01 &ndash; USER-50)</div>
+      <p style="color:var(--text-dim);font-size:0.85rem;margin-bottom:1rem;font-family:var(--mono)">Assign a display name to each user ID. Names appear on the barcode sheet and in inventory holder lookups.</p>
+      <div style="overflow-x:auto">
+        <table class="users-table" id="users-table">
+          <thead>
+            <tr><th style="width:110px">User ID</th><th>Assigned Name</th><th style="width:110px">Barcode</th></tr>
+          </thead>
+          <tbody id="users-body"></tbody>
+        </table>
+      </div>
+    </div>
+    <div class="tactical-panel tertiary">
+      <div class="panel-title tertiary">Printable Barcode Sheet</div>
+      <p style="color:var(--text-dim);font-size:0.85rem;margin-bottom:1rem;font-family:var(--mono)">Code 128 barcodes for MASTER, RETURN, all USER IDs, and any custom item codes you add below. Use the browser print button and disable headers/footers for a clean sheet.</p>
+      <div class="custom-item-wrap no-print"><input type="text" id="custom-item" placeholder="e.g. ITEM-999" maxlength="40"><button type="button" class="button secondary small" onclick="app.addCustomItem()">Add to Sheet</button></div>
+      <div class="barcode-sheet" id="barcode-sheet"></div>
+      <div class="btn-group no-print" style="margin-top:1rem"><button type="button" class="button primary" onclick="window.print()">Print Sheet</button><button type="button" class="button secondary" onclick="app.refreshBarcodeSheet()">Refresh</button></div>
+      <p class="print-hint no-print">Tip: In the print dialog, choose "Background graphics" and uncheck headers/footers.</p>
+    </div>
+
+    <div class="tactical-panel">
+      <div class="panel-title">Custom Control Barcodes</div>
+      <p style="color:var(--text-dim);font-size:0.85rem;margin-bottom:1rem;font-family:var(--mono)">Define your own control barcodes (beyond MASTER, RETURN, USER-01&ndash;USER-50). Each code triggers a transaction or mode switch when scanned.</p>
+      <div class="form-row">
+        <div>
+          <label>Barcode Value</label>
+          <input type="text" id="custom-barcode" placeholder="e.g. ADMIN-IN">
+        </div>
+        <div>
+          <label>Action</label>
+          <select id="custom-barcode-action">
+            <option value="TXN_START_OUT">New Transaction &rarr; OUT</option>
+            <option value="TXN_START_IN">New Transaction &rarr; IN</option>
+            <option value="MODE_SWITCH">Switch Mode (IN/OUT)</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-row">
+        <div>
+          <label>Mode</label>
+          <select id="custom-barcode-mode">
+            <option value="OUT">OUT</option>
+            <option value="IN">IN</option>
+          </select>
+        </div>
+        <div>
+          <label>Assigned User (optional)</label>
+          <input type="text" id="custom-barcode-user" placeholder="e.g. USER-03">
+        </div>
+      </div>
+      <div class="btn-group" style="margin-top:0">
+        <button type="button" class="button primary" onclick="app.addCustomBarcode()">Add Barcode</button>
+        <button type="button" class="button secondary" onclick="app.clearCustomBarcodeForm()">Clear</button>
+      </div>
+      <div style="overflow-x:auto;margin-top:1rem">
+        <table class="users-table" id="custom-barcodes-table">
+          <thead>
+            <tr><th style="width:160px">Barcode</th><th>Action</th><th style="width:80px">Mode</th><th style="width:140px">Assigned User</th><th style="width:100px">Actions</th></tr>
+          </thead>
+          <tbody id="custom-barcodes-body"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+</div>
+<div id="toast"></div>
+<script>
+  window.onerror = function(msg, url, line) {
+    console.error('GLOBAL JS ERROR:', msg, 'at', url + ':' + line);
+    return false;
+  };
+/* ======================================================================
+   Tactical Supply Room Inventory - Application Logic
+   ====================================================================== */
+(function () {
+  // ---------- State ----------
+  var items = load('supply_items', []);
+  var users = load('supply_users', null);
+  if (!users) {
+    users = {};
+    for (var i = 1; i <= 50; i++) {
+      var id = 'USER-' + String(i).padStart(2, '0');
+      users[id] = { assignedName: '' };
+    }
+  }
+  var scanner = null;
+  var scannerRunning = false;
+  var excelWorkbook = null;
+  var excelSheetName = 'Stock_Master';
+  var excelWorkbookName = 'supply_inventory';
+  var customItems = load('supply_custom_items', []);
+  var customBarcodes = load('supply_custom_barcodes', []);
+  var appConfig = {
+    sheetNames: {
+      scanLog: 'Scan_Log',
+      stockMaster: 'Stock_Master'
+    },
+    columnMapping: {
+      scanLog: { barcode: 0, name: 1, status: 2, holder: 3, qty: 4, timestamp: 5 },
+      stockMaster: { id: 0, name: 1, status: 2, holder: 3, lastUpdated: 4, qty: 5 }
+    }
+  };
+
+  // ---------- Persistence ----------
+  function load(key, def) {
+    try { var raw = localStorage.getItem(key); return raw ? JSON.parse(raw) : def; }
+    catch (e) { return def; }
+  }
+  function save(key, val) {
+    try { localStorage.setItem(key, JSON.stringify(val)); } catch (e) {}
+  }
+
+  // ---------- Barcode parsing ----------
+  var USER_RE = /^USER-(\d{1,2})$/i;
+
+  function parseLine(line, ctx) {
+    var trimmed = line.trim();
+
+    // 1. Check custom control barcodes first
+    var custom = customBarcodes.find(function (cb) { return cb.value === trimmed; });
+    if (custom) {
+      var mode = custom.mode;
+      var userId = custom.userId || null;
+      var preview = '';
+      var actionClass = 'action-user';
+      if (custom.action === 'TXN_START_OUT') {
+        mode = 'OUT';
+        preview = 'New transaction &rarr; ' + trimmed + ' (OUT)' + (userId ? ' [' + userId + ']' : '');
+        actionClass = userId ? 'action-user' : 'action-master';
+      } else if (custom.action === 'TXN_START_IN') {
+        mode = 'IN';
+        preview = 'New transaction &rarr; ' + trimmed + ' (IN)' + (userId ? ' [' + userId + ']' : '');
+        actionClass = userId ? 'action-user' : 'action-master';
+      } else if (custom.action === 'MODE_SWITCH') {
+        preview = 'Mode &rarr; ' + mode + ' (custom: ' + trimmed + ')';
+        actionClass = mode === 'IN' ? 'action-return' : 'action-user';
+      }
+      return {
+        type: 'TXN_START',
+        userId: userId,
+        mode: mode,
+        line: trimmed,
+        preview: preview,
+        actionClass: actionClass,
+        isCustom: true
+      };
+    }
+
+    // 2. Standard control codes
+    var m = trimmed.match(USER_RE);
+    if (m) {
+      var num = parseInt(m[1], 10);
+      if (num >= 1 && num <= 50) {
+        var userId = 'USER-' + String(num).padStart(2, '0');
+        return { type: 'TXN_START', userId: userId, mode: 'OUT', line: trimmed,
+          preview: 'New transaction &rarr; ' + userId + ' (OUT)', actionClass: 'action-user' };
+      }
+    }
+    if (trimmed === 'MASTER') {
+      return { type: 'TXN_START', userId: null, mode: 'OUT', line: trimmed,
+        preview: 'New transaction &rarr; MASTER (OUT)', actionClass: 'action-master' };
+    }
+    if (trimmed === 'RETURN') {
+      return { type: 'MODE_SWITCH', mode: 'IN', line: trimmed,
+        preview: 'Mode &rarr; IN (Return)', actionClass: 'action-return' };
+    }
+
+    // 3. Stock item - must exist in inventory
+    var existingItem = items.find(function (it) { return it.id === trimmed; });
+    if (!existingItem) {
+      return { type: 'ITEM_INVALID', itemId: trimmed, line: trimmed,
+        preview: '<span class="preview-action action-item-out" style="color:var(--red)">INVALID</span> &mdash; "' + escapeHtml(trimmed) + '" not in inventory',
+        actionClass: 'action-item-out', invalid: true };
+    }
+
+    var mode = ctx.currentMode || 'IN';
+    var isOut = mode === 'OUT';
+    var status = isOut ? 'Issued' : 'In Stock';
+    var holder = isOut ? (ctx.currentUser || 'Unassigned Out') : null;
+    // Quantity change info for preview
+    var existingQty = existingItem ? (existingItem.quantity || 0) : 0;
+    var qtyPreview = '';
+    if (isOut) {
+      if (existingQty <= 0) {
+        qtyPreview = ' - INSUFFICIENT STOCK (qty: 0)';
+      } else {
+        qtyPreview = ' - Qty: ' + existingQty + ' &rarr; ' + (existingQty - 1);
+      }
+    } else {
+      qtyPreview = ' - Qty: ' + existingQty + ' &rarr; ' + (existingQty + 1);
+    }
+    return { type: 'ITEM', itemId: trimmed, status: status, holder: holder, line: trimmed,
+      isOutMode: isOut,
+      preview: escapeHtml(trimmed) + ' &rarr; <span class="status-' + status.toLowerCase() + '">' + status + '</span>' + (holder ? ' (' + escapeHtml(holder) + ')' : '') + qtyPreview,
+      actionClass: isOut ? 'action-item-out' : 'action-item-in' };
+  }
+
+  function parseAll(text) {
+    var lines = text.split('\n').filter(function (l) { return l.trim().length > 0; });
+    var ops = [];
+    var currentMode = null;
+    var currentUser = null;
+    for (var li = 0; li < lines.length; li++) {
+      var op = parseLine(lines[li], { currentMode: currentMode, currentUser: currentUser });
+      if (op.type === 'TXN_START' || op.type === 'MODE_SWITCH') {
+        currentMode = op.mode;
+        currentUser = op.userId;
+      }
+      ops.push(op);
+    }
+    return ops;
+  }
+
+  function escapeHtml(t) {
+    return String(t).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  // ---------- Tab switching ----------
+  function showTab(tabId) {
+    document.querySelectorAll('.tab-panel').forEach(function (p) { p.classList.remove('active'); });
+    document.querySelectorAll('.tab-btn').forEach(function (b) { b.classList.remove('active'); });
+    document.getElementById('tab-' + tabId).classList.add('active');
+    document.querySelector('[data-tab="' + tabId + '"]').classList.add('active');
+    if (tabId === 'users') refreshBarcodeSheet();
+  }
+
+  document.querySelectorAll('.tab-btn').forEach(function (btn) {
+    btn.addEventListener('click', function () { showTab(btn.dataset.tab); });
+  });
+
+  // ---------- Batch preview ----------
+  var batchInput = document.getElementById('batch-input');
+  var previewBody = document.getElementById('preview-body');
+  var previewEmpty = document.getElementById('preview-empty');
+
+  function updatePreview() {
+    if (!batchInput || !previewBody || !previewEmpty) return;
+    var ops = parseAll(batchInput.value);
+    previewBody.innerHTML = '';
+    if (ops.length === 0) {
+      previewEmpty.style.display = 'block';
+      previewBody.parentElement.style.display = 'none';
+      return;
+    }
+    previewEmpty.style.display = 'none';
+    previewBody.parentElement.style.display = '';
+    for (var i = 0; i < ops.length; i++) {
+      var op = ops[i];
+      var tr = document.createElement('tr');
+      if (i % 2 === 1) tr.className = 'preview-row-odd';
+      var resultHtml = '';
+      var actionHtml = '';
+      if (op.type === 'TXN_START') {
+        actionHtml = '<span class="preview-action ' + op.actionClass + '">TXN START</span>';
+        resultHtml = op.userId ? 'Assigned to <span class="holder-user">' + escapeHtml(op.userId) + '</span> &middot; Mode: OUT'
+          : 'Assigned to <span class="holder-unassigned">Unassigned Out</span> &middot; Mode: OUT';
+      } else if (op.type === 'MODE_SWITCH') {
+        actionHtml = '<span class="preview-action ' + op.actionClass + '">MODE SWITCH</span>';
+        resultHtml = 'Mode: IN (Return) for following items';
+      } else {
+        actionHtml = '<span class="preview-action ' + op.actionClass + '">ITEM</span>';
+        resultHtml = op.preview;
+      }
+      tr.innerHTML = '<td>' + (i + 1) + '</td><td class="preview-line">' + escapeHtml(op.line) + '</td><td>' + actionHtml + '</td><td>' + resultHtml + '</td>';
+      previewBody.appendChild(tr);
+    }
+  }
+
+  if (batchInput) batchInput.addEventListener('input', updatePreview);
+
+  // ---------- Commit ----------
+  window.app = window.app || {};
+  window.app.commitBatch = function () {
+    var ops = parseAll(batchInput.value);
+    if (ops.length === 0) { showToast('Nothing to commit.', 'warn'); return; }
+    var itemCount = 0;
+    var invalidCount = 0;
+    var lowStockCount = 0;
+    // Track net quantity changes per item ID
+    var qtyDeltas = {};
+
+    for (var oi = 0; oi < ops.length; oi++) {
+      var op = ops[oi];
+      if (op.type === 'ITEM_INVALID') {
+        invalidCount++;
+        continue;
+      }
+      if (op.type !== 'ITEM') continue;
+      itemCount++;
+      var item = items.find(function (it) { return it.id === op.itemId; });
+      if (!item) {
+        item = { id: op.itemId, name: '', status: 'In Stock', holder: null, quantity: 0, lastUpdated: '', txn: '' };
+        items.push(item);
+      }
+      // Ensure quantity exists for backward compatibility
+      if (item.quantity === undefined) item.quantity = 0;
+
+      var existingQty = item.quantity;
+
+      if (op.isOutMode) {
+        // OUT: issue 1 to holder, decrement quantity
+        if (existingQty <= 0) {
+          lowStockCount++;
+          continue;
+        }
+        item.quantity -= 1;
+        // Track delta
+        qtyDeltas[op.itemId] = (qtyDeltas[op.itemId] || 0) - 1;
+      } else {
+        // IN: return 1, increment quantity
+        item.quantity += 1;
+        // Track delta
+        qtyDeltas[op.itemId] = (qtyDeltas[op.itemId] || 0) + 1;
+      }
+      item.lastUpdated = new Date().toISOString();
+      item.txn = op.userId || 'MASTER';
+    }
+    save('supply_items', items);
+    renderInventory();
+
+    // Calculate summary
+    var totalIssued = 0;
+    var totalReturned = 0;
+    for (var deltaId in qtyDeltas) {
+      if (qtyDeltas[deltaId] < 0) totalIssued += Math.abs(qtyDeltas[deltaId]);
+      else totalReturned += qtyDeltas[deltaId];
+    }
+
+    var msg = 'Committed ' + itemCount + ' item(s).';
+    if (invalidCount > 0) msg += ' ' + invalidCount + ' invalid item(s) skipped (not in inventory).';
+    if (lowStockCount > 0) msg += ' ' + lowStockCount + ' item(s) skipped (insufficient stock).';
+    msg += ' Net: -' + totalIssued + ' issued, +' + totalReturned + ' returned.';
+    showToast(msg, (invalidCount > 0 || lowStockCount > 0) ? 'warn' : '');
+    batchInput.value = '';
+    updatePreview();
+  };
+  window.app.clearBatch = function () { batchInput.value = ''; updatePreview(); };
+  window.app.loadExample = function () {
+    batchInput.value = 'USER-03\nMASTER\nITEM-001\nITEM-002\nRETURN\nITEM-003\nUSER-07\nITEM-004';
+    updatePreview();
+  };
+
+  // ---------- Scanner ----------
+  window.app.toggleScanner = async function () {
+    if (scannerRunning) { window.app.stopScanner(); return; }
+    try {
+      var elem = document.getElementById('scanner-wrap');
+      var reader = document.getElementById('scanner-reader');
+      var status = document.getElementById('scanner-status');
+      elem.style.display = 'block';
+      document.getElementById('btn-scan-start').textContent = 'Stop Camera';
+      scanner = new Html5Qrcode('scanner-reader');
+      await scanner.start(
+        { facingMode: 'environment' },
+        { fps: 10, qrbox: { width: 260, height: 260 } },
+        function (decoded) {
+          var code = decoded.trim();
+          var now = Date.now();
+          if (window.app._lastScan === code && now - window.app._lastScanTime < 1200) return;
+          window.app._lastScan = code; window.app._lastScanTime = now;
+          batchInput.value = (batchInput.value ? batchInput.value + '\n' : '') + code;
+          updatePreview();
+          status.textContent = 'Scanned: ' + escapeHtml(code);
+          setTimeout(function () { status.textContent = 'Scanning&hellip;'; }, 1200);
+        },
+        function (err) { }
+      );
+      scannerRunning = true;
+      document.getElementById('scanner-status').textContent = 'Scanning&hellip;';
+    } catch (e) {
+      showToast('Camera unavailable or permission denied. Use manual entry instead.', 'error');
+      console.error(e);
+    }
+  };
+  window.app.stopScanner = function () {
+    if (scanner && scannerRunning) {
+      try { scanner.stop(); } catch (e) { }
+      scanner = null;
+    }
+    scannerRunning = false;
+    document.getElementById('scanner-wrap').style.display = 'none';
+    document.getElementById('btn-scan-start').textContent = 'Start Camera';
+    document.getElementById('scanner-status').textContent = 'Stopped.';
+  };
+
+  // ---------- Inventory ----------
+  function statusLabel(s) { return s === 'Issued' ? 'Issued' : 'In Stock'; }
+  function holderLabel(h) {
+    if (!h) return '<span class="holder-none">&mdash;</span>';
+    if (h === 'Unassigned Out') return '<span class="holder-unassigned">Unassigned Out</span>';
+    return '<span class="holder-user">' + escapeHtml(h) + '</span>';
+  }
+  function renderInventory() {
+    var q = document.getElementById('inv-search').value.toLowerCase();
+    var body = document.getElementById('inventory-body');
+    var empty = document.getElementById('inventory-empty');
+    var filtered = items.filter(function (it) {
+      var hay = (it.id + ' ' + it.name + ' ' + (it.holder || '') + ' ' + it.status).toLowerCase();
+      return hay.indexOf(q) >= 0;
+    });
+    body.innerHTML = '';
+    if (filtered.length === 0) {
+      empty.style.display = 'block';
+      body.parentElement.style.display = 'none';
+      return;
+    }
+    empty.style.display = 'none';
+    body.parentElement.style.display = '';
+    for (var fi = 0; fi < filtered.length; fi++) {
+      var it = filtered[fi];
+      if (it.quantity === undefined) it.quantity = 0;
+      var cls = it.status === 'Issued' ? 'status-issued' : 'status-instock';
+      var updated = it.lastUpdated ? new Date(it.lastUpdated).toLocaleString() : '&mdash;';
+      var tr = document.createElement('tr');
+      tr.innerHTML = '<td><span class="item-id">' + escapeHtml(it.id) + '</span></td>' +
+        '<td><input type="text" class="user-name-input" value="' + escapeHtml(it.name) + '" onchange="app.renameItem(\'' + escapeJs(it.id) + '\', this.value)"></td>' +
+        '<td><status-badge class="' + cls + '">' + statusLabel(it.status) + '</status-badge></td>' +
+        '<td class="qty-cell">' + it.quantity + '</td>' +
+        '<td class="holder-cell">' + holderLabel(it.holder) + '</td>' +
+        '<td class="updated-cell">' + updated + '</td>' +
+        '<td><button type="button" class="button small secondary" onclick="app.deleteItem(\'' + escapeJs(it.id) + '\')">Delete</button></td>';
+      body.appendChild(tr);
+    }
+  }
+  window.app.renameItem = function (id, name) {
+    const it = items.find(function (x) { return x.id === id; });
+    if (it) { it.name = name; save('supply_items', items); }
+  };
+  window.app.deleteItem = function (id) {
+    items = items.filter(function (x) { return x.id !== id; });
+    save('supply_items', items);
+    renderInventory();
+    showToast('Item deleted.');
+  };
+  window.app.clearInventory = function () {
+    if (!confirm('Clear all inventory items? This cannot be undone.')) return;
+    items = [];
+    save('supply_items', items);
+    renderInventory();
+    showToast('Inventory cleared.');
+  };
+  function excelHeaderMap(row) {
+    var aliases = {
+      id: ['id', 'itemid', 'stockid', 'itemcode', 'barcode', 'code'],
+      name: ['name', 'itemname', 'description'],
+      status: ['status'],
+      holder: ['holder', 'currentholder', 'issuedto'],
+      lastUpdated: ['lastupdated', 'updated', 'updatedat'],
+      quantity: ['qty', 'quantity', 'stock', 'count']
+    };
+    var map = {};
+    row.forEach(function (cell, index) {
+      var key = String(cell == null ? '' : cell).toLowerCase().replace(/[^a-z0-9]/g, '');
+      Object.keys(aliases).forEach(function (field) {
+        if (aliases[field].indexOf(key) >= 0) map[field] = index;
+      });
+    });
+    return map;
+  }
+  function excelCell(row, index) {
+    return index === undefined || index >= row.length ? '' : row[index];
+  }
+  function excelDate(value) {
+    if (!value) return '';
+    if (value instanceof Date && !isNaN(value.getTime())) return value.toISOString();
+    if (typeof value === 'number' && window.XLSX && XLSX.SSF) {
+      var parsed = XLSX.SSF.parse_date_code(value);
+      if (parsed) return new Date(Date.UTC(parsed.y, parsed.m - 1, parsed.d, parsed.H, parsed.M, parsed.S)).toISOString();
+    }
+    var date = new Date(value);
+    return isNaN(date.getTime()) ? String(value) : date.toISOString();
+  }
+  function parseExcelInventory(workbook, fileName) {
+    if (!workbook.SheetNames || workbook.SheetNames.length === 0) throw new Error('The workbook has no worksheets.');
+    var sheetName = workbook.SheetNames.find(function (name) { return name.toLowerCase() === 'stock_master'; }) || workbook.SheetNames[0];
+    var sheet = workbook.Sheets[sheetName];
+    var rows = XLSX.utils.sheet_to_json(sheet, { header: 1, defval: '', raw: true });
+    if (!rows.length) throw new Error('The inventory worksheet is empty.');
+
+    var columns = excelHeaderMap(rows[0]);
+    var hasHeader = columns.id !== undefined;
+    if (hasHeader) {
+      rows = rows.slice(1);
+    } else {
+      if (sheetName.toLowerCase() !== 'stock_master') {
+        throw new Error('Add a Stock_Master worksheet or an Item ID column header to the workbook.');
+      }
+      columns = appConfig.columnMapping.stockMaster;
+      columns.quantity = columns.qty;
+    }
+
+    var importedItems = [];
+    var seenIds = {};
+    var rowErrors = [];
+    rows.forEach(function (row, index) {
+      var id = String(excelCell(row, columns.id) || '').trim();
+      if (!id) return;
+      var quantityValue = excelCell(row, columns.quantity);
+      var quantity = quantityValue === '' ? 0 : Number(quantityValue);
+      if (!Number.isFinite(quantity) || quantity < 0 || !Number.isInteger(quantity)) {
+        rowErrors.push(index + (hasHeader ? 2 : 1));
+        return;
+      }
+      var idKey = id.toLowerCase();
+      if (seenIds[idKey]) {
+        rowErrors.push(index + (hasHeader ? 2 : 1));
+        return;
+      }
+      seenIds[idKey] = true;
+      var status = String(excelCell(row, columns.status) || 'In Stock').trim();
+      importedItems.push({
+        id: id,
+        name: String(excelCell(row, columns.name) || '').trim(),
+        status: status === 'Issued' ? 'Issued' : 'In Stock',
+        holder: String(excelCell(row, columns.holder) || '').trim() || null,
+        lastUpdated: excelDate(excelCell(row, columns.lastUpdated)),
+        quantity: quantity
+      });
+    });
+    if (rowErrors.length) {
+      throw new Error('Invalid quantity or duplicate item ID on worksheet row(s): ' + rowErrors.slice(0, 5).join(', ') +
+        (rowErrors.length > 5 ? ', ...' : '') + '. No inventory was imported.');
+    }
+    return { items: importedItems, sheetName: sheetName, fileName: fileName };
+  }
+  window.app.importExcel = function (file) {
+    if (!file) return;
+    if (!window.XLSX) {
+      showToast('Excel support did not load. Check your internet connection and try again.', 'warn');
+      document.getElementById('inventory-excel-file').value = '';
+      return;
+    }
+    var reader = new FileReader();
+    reader.onerror = function () {
+      showToast('Could not read the selected Excel file.', 'warn');
+      document.getElementById('inventory-excel-file').value = '';
+    };
+    reader.onload = function (event) {
+      try {
+        var workbook = XLSX.read(event.target.result, { type: 'array', cellDates: true });
+        var imported = parseExcelInventory(workbook, file.name);
+        if (items.length && !confirm('Import ' + imported.items.length + ' item(s) from "' + imported.sheetName +
+          '" and replace the current inventory?')) return;
+        items = imported.items;
+        excelWorkbook = workbook;
+        excelSheetName = imported.sheetName;
+        excelWorkbookName = file.name.replace(/\.(xlsx|xls)$/i, '') || 'supply_inventory';
+        save('supply_items', items);
+        renderInventory();
+        showToast('Imported ' + items.length + ' item(s) from Excel.');
+      } catch (e) {
+        showToast('Excel import failed: ' + e.message, 'warn');
+      } finally {
+        document.getElementById('inventory-excel-file').value = '';
+      }
+    };
+    reader.readAsArrayBuffer(file);
+  };
+  window.app.exportExcel = function () {
+    if (!window.XLSX) {
+      showToast('Excel support did not load. Check your internet connection and try again.', 'warn');
+      return;
+    }
+    try {
+      var workbook = excelWorkbook || XLSX.utils.book_new();
+      var rows = [['Item ID', 'Name', 'Status', 'Holder', 'Last Updated', 'Qty']];
+      items.forEach(function (it) {
+        rows.push([it.id, it.name || '', it.status || 'In Stock', it.holder || '', it.lastUpdated || '', it.quantity || 0]);
+      });
+      var sheetName = excelSheetName;
+      workbook.Sheets[sheetName] = XLSX.utils.aoa_to_sheet(rows);
+      if (workbook.SheetNames.indexOf(sheetName) < 0) workbook.SheetNames.push(sheetName);
+      XLSX.writeFile(workbook, excelWorkbookName + '_updated.xlsx');
+      showToast('Updated Excel workbook downloaded. Replace the old workbook in OneDrive with this file.');
+    } catch (e) {
+      showToast('Excel export failed: ' + e.message, 'warn');
+    }
+  };
+  window.app.exportCSV = function () {
+    const rows = ['Item ID,Name,Status,Holder,Last Updated'];
+    items.forEach(function (it) {
+      rows.push([it.id, it.name, it.status, it.holder || '', it.lastUpdated || ''].map(function (v) {
+        return '"' + String(v).replace(/"/g, '""') + '"';
+      }).join(','));
+    });
+    const blob = new Blob([rows.join('\n')], { type: 'text/csv' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = 'supply_inventory.csv'; a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // ---------- Manual Item Entry ----------
+  window.app.addManualItem = function () {
+    var idInput = document.getElementById('manual-item-id');
+    var nameInput = document.getElementById('manual-item-name');
+    var statusInput = document.getElementById('manual-item-status');
+    var holderInput = document.getElementById('manual-item-holder');
+    var qtyInput = document.getElementById('manual-item-qty');
+    var id = idInput.value.trim().toUpperCase();
+    if (!id) { showToast('Item ID is required.', 'warn'); return; }
+    if (items.find(function (it) { return it.id === id; })) { showToast('Item already exists.', 'warn'); return; }
+    var qty = parseInt(qtyInput.value, 10) || 0;
+    var item = {
+      id: id,
+      name: nameInput.value.trim(),
+      status: statusInput.value,
+      holder: holderInput.value.trim() || null,
+      quantity: qty,
+      lastUpdated: new Date().toISOString(),
+      txn: 'manual'
+    };
+    items.push(item);
+    save('supply_items', items);
+    renderInventory();
+    showToast('Item ' + id + ' added (qty: ' + qty + ').');
+    idInput.value = '';
+    nameInput.value = '';
+    holderInput.value = '';
+    qtyInput.value = '1';
+  };
+  window.app.clearManualItem = function () {
+    document.getElementById('manual-item-id').value = '';
+    document.getElementById('manual-item-name').value = '';
+    document.getElementById('manual-item-holder').value = '';
+    document.getElementById('manual-item-qty').value = '1';
+  };
+
+  // ---------- Custom Control Barcodes ----------
+  function renderCustomBarcodes() {
+    const body = document.getElementById('custom-barcodes-body');
+    body.innerHTML = '';
+    customBarcodes.forEach(function (cb, idx) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td><span class="item-id">' + escapeHtml(cb.value) + '</span></td>' +
+        '<td>' + escapeHtml(cb.action) + '</td>' +
+        '<td>' + escapeHtml(cb.mode) + '</td>' +
+        '<td>' + (cb.userId ? escapeHtml(cb.userId) : '&mdash;') + '</td>' +
+        '<td><button type="button" class="button small secondary" onclick="app.deleteCustomBarcode(' + idx + ')">Delete</button></td>';
+      body.appendChild(tr);
+    });
+  }
+  window.app.addCustomBarcode = function () {
+    const valInput = document.getElementById('custom-barcode');
+    const actionInput = document.getElementById('custom-barcode-action');
+    const modeInput = document.getElementById('custom-barcode-mode');
+    const userInput = document.getElementById('custom-barcode-user');
+    const val = valInput.value.trim().toUpperCase();
+    if (!val) { showToast('Barcode value is required.', 'warn'); return; }
+    if (customBarcodes.find(cb => cb.value === val)) { showToast('Barcode already exists.', 'warn'); return; }
+    const userId = userInput.value.trim().toUpperCase() || null;
+    customBarcodes.push({ value: val, action: actionInput.value, mode: modeInput.value, userId });
+    save('supply_custom_barcodes', customBarcodes);
+    renderCustomBarcodes();
+    renderBarcodeSheet();
+    showToast('Custom barcode ' + val + ' added.');
+    valInput.value = '';
+    userInput.value = '';
+  };
+  window.app.clearCustomBarcodeForm = function () {
+    document.getElementById('custom-barcode').value = '';
+    document.getElementById('custom-barcode-user').value = '';
+  };
+  window.app.deleteCustomBarcode = function (idx) {
+    if (!confirm('Delete this custom barcode?')) return;
+    customBarcodes.splice(idx, 1);
+    save('supply_custom_barcodes', customBarcodes);
+    renderCustomBarcodes();
+    renderBarcodeSheet();
+    showToast('Custom barcode deleted.');
+  };
+
+  // ---------- Users ----------
+  function renderUsers() {
+    const body = document.getElementById('users-body');
+    body.innerHTML = '';
+    for (let i = 1; i <= 50; i++) {
+      const id = 'USER-' + String(i).padStart(2, '0');
+      const u = users[id] || { assignedName: '' };
+      const tr = document.createElement('tr');
+      tr.innerHTML = '<td><span class="user-id">' + id + '</span></td>' +
+        '<td><input type="text" class="user-name-input" value="' + escapeHtml(u.assignedName) + '" onchange="app.renameUser(\'' + id + '\', this.value)"></td>' +
+        '<td><button type="button" class="button small secondary" onclick="app.printSingleBarcode(\'' + id + '\')">Preview</button></td>';
+      body.appendChild(tr);
+    }
+  }
+  window.app.renameUser = function (id, name) {
+    if (!users[id]) users[id] = { assignedName: '' };
+    users[id].assignedName = name;
+    save('supply_users', users);
+    renderInventory();
+  };
+
+  // ---------- Barcode sheet ----------
+  function barcodeData() {
+    const codes = ['MASTER', 'RETURN'];
+    for (let i = 1; i <= 50; i++) codes.push('USER-' + String(i).padStart(2, '0'));
+    customItems.forEach(function (c) { if (c && codes.indexOf(c) < 0) codes.push(c); });
+    customBarcodes.forEach(function (cb) { if (cb.value && codes.indexOf(cb.value) < 0) codes.push(cb.value); });
+    return codes;
+  }
+  function refreshBarcodeSheet() { renderBarcodeSheet(); }
+  window.app.refreshBarcodeSheet = refreshBarcodeSheet;
+  window.app.addCustomItem = function () {
+    const input = document.getElementById('custom-item');
+    const c = input.value.trim().toUpperCase();
+    if (!c) return;
+    if (!/^[A-Z0-9\-_]+$/.test(c)) { showToast('Use only letters, numbers, hyphens and underscores.', 'warn'); return; }
+    if (customItems.indexOf(c) >= 0) { showToast('Already on the sheet.', 'warn'); return; }
+    customItems.push(c);
+    save('supply_custom_items', customItems);
+    input.value = '';
+    renderBarcodeSheet();
+    showToast('Added ' + c + ' to barcode sheet.');
+  };
+  function renderBarcodeSheet() {
+    const sheet = document.getElementById('barcode-sheet');
+    const codes = barcodeData();
+    sheet.innerHTML = codes.map(function (code) {
+      let userName = '';
+      const u = users[code];
+      if (u && u.assignedName) userName = u.assignedName;
+      else {
+        const cb = customBarcodes.find(function (c) { return c.value === code; });
+        if (cb && cb.userId) userName = cb.userId;
+      }
+      const label = userName ? code + ' &mdash; ' + escapeHtml(userName) : code;
+      return '<div class="barcode-item">' +
+        '<div class="barcode-target" id="' + escapeCssId(code) + '"></div>' +
+        '<div class="barcode-label">' + label + '</div>' +
+        '<div class="barcode-type">code 128</div>' +
+        '</div>';
+    }).join('');
+    codes.forEach(function (code) {
+      try { JsBarcode('#' + escapeCssId(code), code, { format: 'CODE128', width: 2, height: 60, displayValue: false, text: '', margin: 10 }); }
+      catch (e) { }
+    });
+  }
+  window.app.printSingleBarcode = function (code) {
+    renderBarcodeSheet();
+    window.print();
+  };
+
+  // ---------- Helpers ----------
+  function escapeJs(s) { return String(s).replace(/\\/g, '\\\\').replace(/'/g, "\\'"); }
+  function escapeCssId(s) { return 'code-' + String(s).replace(/[^a-zA-Z0-9]/g, '_'); }
+  function showToast(msg, type) {
+    const t = document.getElementById('toast');
+    t.textContent = msg;
+    t.className = type ? type : '';
+    t.style.display = 'block';
+    setTimeout(function () { t.style.display = 'none'; }, 3000);
+  }
+
+  // ---------- Init ----------
+  try {
+    updatePreview();
+    renderUsers();
+    renderCustomBarcodes();
+    renderBarcodeSheet();
+  } catch (e) {
+    console.error('Init partial error:', e);
+  }
+  window.app.renderInventory = renderInventory;
+  try { renderInventory(); } catch (e) { console.error('Render inventory error:', e); }
+
+  window.app.renderUsers = renderUsers;
+  window.app.renderBarcodeSheet = renderBarcodeSheet;
+  window.app.showTab = showTab;
+
+})();
+</script>
+
+</script>
+</body>
+</html>
